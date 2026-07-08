@@ -1,5 +1,20 @@
 # Project 5: Mixtape Bug Hunt - Submission
 
+## AI Usage
+
+I used AI mainly during codebase orientation and for checking my work, not for finding bugs or writing fixes for me.
+
+Early on, I gave the AI models.py and asked it to explain what each model does and how the tables connect. This helped me understand the playlist_entries join table and its position column, which turned out to matter for Issue #5.
+
+While writing my codebase map, I traced the rating flow myself by reading notification_service.py. I noticed that rate_song() never called create_notification(), while add_to_playlist() did. I asked the AI to confirm this against the real file, and it verified the exact lines, which turned out to be the root cause of Issue #4 before I had even started bug work.
+
+For each bug I worked with the AI to build `flask shell` reproduction scripts with controlled inputs, especially useful for the date-dependent streak bug (#1) and the time-window feed bug (#2), where I fed the service functions fixed datetimes instead of waiting for a real Sunday or a specific time of day. I ran every script myself and confirmed the outputs.
+
+Where verification mattered / AI was wrong: The most useful moment was Issue #3. The AI initially expected the search-duplicate bug to reproduce, but when I actually ran the reproduction it returned 1 result, not 3. Digging into why revealed that the app pins SQLAlchemy 2.0, whose legacy `Query` object de-duplicates single-entity results by primary key - masking the bug the code would otherwise produce. Because I couldn't reproduce it, I followed the brief's guidance and swapped #3 for #4. This is a concrete case where running the code
+myself overrode the AI's initial assumption.
+
+---
+
 ## Codebase Map
 
 ### Overview
@@ -122,3 +137,6 @@ This confirms the service layer is dropping the most recently added song.
 
 Added `tests/test_notifications.py` as a regression test for Issue #4. The repo already shipped tests covering Issues #1, #3, and #5, but there was no test for the rating-notification behavior. `test_rating_notifies_sharer` asserts that
 rating another user's song creates exactly one `song_rated` notification for the sharer, this fails against the original code (0 notifications) and passes after the fix. `test_rating_own_song_does_not_notify` locks in the guard that prevents self-notifications. I confirmed the test fails when the fix is reverted and passes with it in place.
+
+## Git Log Screenshot
+![alt text](gitLogScreenshot.png)
