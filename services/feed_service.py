@@ -10,9 +10,6 @@ from app import db
 from models import User, Song, ListeningEvent
 
 
-RECENT_THRESHOLD = timedelta(hours=24)
-
-
 def get_friends_listening_now(user_id: str) -> list[dict]:
     """
     Return a list of friends who have listened to something recently,
@@ -29,7 +26,11 @@ def get_friends_listening_now(user_id: str) -> list[dict]:
     if not user:
         raise ValueError(f"User {user_id} not found")
 
-    cutoff = datetime.now(timezone.utc) - RECENT_THRESHOLD
+    # "Listening now" means listened since the start of today (UTC), not a
+    # rolling 24-hour window — otherwise last night's listens linger all morning.
+    now = datetime.now(timezone.utc)
+    cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
     friend_ids = [f.id for f in user.friends]
 
     if not friend_ids:
