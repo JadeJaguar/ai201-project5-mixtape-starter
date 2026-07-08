@@ -53,7 +53,7 @@ Mixtape is a Flask and SQLAlchemy REST API for a social music app. It has a clea
 
 ## Bug Reproductions (Milestone 2)
 
-### Issue #1 — Streak resets on Sunday
+### Issue #1 - Streak resets on Sunday
 Set kenji's `last_listened_at` to Saturday night and `listening_streak` to 12.
 Called `update_listening_streak()` with a Sunday morning timestamp.
 Result: streak dropped to 1, expected 13.
@@ -61,7 +61,7 @@ Control check: same test but Monday to Tuesday instead of Saturday to Sunday.
 Result: streak correctly went to 13.
 This confirms the bug only triggers when the new listen falls on a Sunday.
 
-### Issue #4 — No notification on rating
+### Issue #4 - No notification on rating
 Found the song "Crown Heights Anthem" and its sharer.
 Recorded the sharer's notification count before any action.
 Called `rate_song()` with a different user rating the song.
@@ -70,7 +70,7 @@ For contrast, called `add_to_playlist()` with the same song and user.
 Result: notification count increased by 1, as expected.
 This confirms the rating path is missing a call that the playlist path has.
 
-### Issue #5 — Last song in playlist missing
+### Issue #5 - Last song in playlist missing
 Counted playlist entries directly in the database for "Friday Energy": 7 rows.
 Called `get_playlist_songs()`, the function the API route uses.
 Result: only 6 songs returned.
@@ -78,7 +78,7 @@ This confirms the service layer is dropping the most recently added song.
 
 ## Root Cause Analysis
 
-### Issue #5 — The last song in a playlist never shows up
+### Issue #5 - The last song in a playlist never shows up
 
 **How I reproduced it:** Counted playlist entries directly in the database for "Friday Energy" using the playlist_entries join table: 7 rows. Called get_playlist_songs(), the function the API route uses. It returned only 6 songs.
 
@@ -88,7 +88,7 @@ This confirms the service layer is dropping the most recently added song.
 
 **My fix and side-effect check:** Changed the return line from songs[:-1] to songs, so no songs are dropped. I confirmed this in flask shell by comparing the database row count to the number of songs returned for 3 different playlists (Late Night Vibes, Friday Energy, Study Mode). All 3 matched exactly. Since the fix only removes a slice and does not touch the query, join, filter, or ordering, playlist order and other playlist functions are unaffected.
 
-### Issue #4 — Missing notification when a friend rates my song
+### Issue #4 - Missing notification when a friend rates my song
 
 **How I reproduced it:** Found the song "Crown Heights Anthem" and its sharer. Recorded the sharer's notification count before any action. Called rate_song() with a different user rating the song, then checked the count again. It stayed at 0. For contrast, called add_to_playlist() with the same song and user, which correctly added a notification.
 
@@ -97,3 +97,13 @@ This confirms the service layer is dropping the most recently added song.
 **The root cause:** rate_song() never calls create_notification(). The playlist add path and the rating path both exist to notify a song's original sharer about friend activity, but only the playlist path actually does it. This is a missing step, not a broken one, the rating logic itself works and is saved correctly, it just never triggers the notification.
 
 **My fix and side-effect check:** Added a call to create_notification() after the commit in rate_song(), using the same pattern as add_to_playlist(): same helper function, same "don't notify yourself" guard using song.shared_by != user_id. Verified with two flask shell tests: a different user rating the song correctly produced a notification with type "song_rated", and the sharer rating their own song correctly produced no notification. Also confirmed that rating the same song a second time still updates the existing Rating rather than creating a duplicate, and still sends a notification, consistent with prior behavior.
+
+### Issue #1 - My listening streak keeps resetting
+
+**How I reproduced it:** Set kenji's last_listened_at to Saturday night and listening_streak to 12. Called update_listening_streak() with a Sunday morning timestamp. The streak dropped to 1 instead of going to 13. As a control, I ran the same test with Monday to Tuesday instead, and the streak correctly went to 13, which confirmed the bug only happens when the new listen lands on a Sunday.
+
+**How I found the root cause:** Opened services/streak_service.py and read update_listening_streak() from top to bottom. The function checks days_since_last, and when it equals 1, meaning a consecutive day, it should increment the streak. The condition on that branch was elif days_since_last == 1 and today.weekday() != 6. That second condition was the moment I was confident I had found the exact cause, not just a suspicious area, since it directly explained why only Sundays were affected.
+
+**The root cause:** Python's datetime.weekday() returns 6 for Sunday. The code was checking today.weekday() != 6 as an extra condition before allowing the streak to increment, meaning it explicitly refused to increment the streak on any day that happened to be a Sunday. So even though the days_since_last == 1 check correctly identified a consecutive day, the extra Sunday check overrode it and fell through to the else branch, which resets the streak to 1. There is no legitimate reason a consecutive-day streak should be blocked from incrementing just because the new day is a Sunday.
+
+**My fix and side-effect check:** Removed the and today.weekday() != 6 clause, leaving only the days_since_last == 1 check to control incrementing. Verified with 6 flask shell tests: Saturday to Sunday (the original bug, now correctly goes to 13), Monday to Tuesday, Friday to Saturday, same-day listening (correctly stays unchanged), a 3-day gap (correctly resets to 1), and a first-ever listen with no prior last_listened_at (correctly starts at 1). All 6 cases matched expected behavior, including the boundary cases around the fix, confirming the change only affects the previously broken Sunday case and does not change any other streak behavior.
